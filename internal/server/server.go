@@ -554,6 +554,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A page that moved answers with a redirect to its new path
+	// (tinkerdown.yaml redirects:). It runs before the no-pages guard so a site
+	// that only redirects still works.
+	if target, ok := s.redirectTarget(r.URL.Path); ok {
+		http.Redirect(w, r, withQuery(target, r.URL.RawQuery), redirectStatus(r.Method))
+		return
+	}
+
 	if len(s.routes) == 0 {
 		http.Error(w, "No pages available", http.StatusNotFound)
 		return
@@ -578,6 +586,46 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Anything else is a 404. Serving another page here would hide a missing
 	// page behind a 200, e.g. a site page that has no tinkerdown.yaml entry.
 	http.NotFound(w, r)
+}
+
+// redirectTarget looks path up in the configured redirects, with and without a
+// trailing slash, so "/old" and "/old/" both reach the new page.
+func (s *Server) redirectTarget(path string) (string, bool) {
+	if s.config == nil || len(s.config.Redirects) == 0 {
+		return "", false
+	}
+	for _, p := range []string{path, strings.TrimSuffix(path, "/"), path + "/"} {
+		if target, ok := s.config.Redirects[p]; ok {
+			return target, true
+		}
+	}
+	return "", false
+}
+
+// withQuery appends a request's query to a redirect target, before any
+// #fragment so the query isn't swallowed by it.
+func withQuery(target, rawQuery string) string {
+	if rawQuery == "" {
+		return target
+	}
+	frag := ""
+	if i := strings.Index(target, "#"); i >= 0 {
+		target, frag = target[:i], target[i:]
+	}
+	sep := "?"
+	if strings.Contains(target, "?") {
+		sep = "&"
+	}
+	return target + sep + rawQuery + frag
+}
+
+// redirectStatus is 301 for GET and HEAD and 308 otherwise, because many
+// clients turn a 301'd POST into a GET.
+func redirectStatus(method string) int {
+	if method == http.MethodGet || method == http.MethodHead {
+		return http.StatusMovedPermanently
+	}
+	return http.StatusPermanentRedirect
 }
 
 // pageAliases returns the canonical paths a request path may mean: the same

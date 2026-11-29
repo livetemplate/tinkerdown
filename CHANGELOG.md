@@ -11,6 +11,15 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- **`redirects:` in `tinkerdown.yaml`.** Maps a moved page's old path to its new
+  one. A request for the old path answers 301 (308 for non-GET) to the new
+  path, with or without a trailing slash, and keeps the query string. A path
+  that still has a page is served as the page. Config loading rejects
+  protocol-relative and unrooted paths, keys with a query or fragment,
+  duplicate keys, self-redirects and chains.
+
 ## [v0.11.2] - 2026-11-28
 
 ### Changed

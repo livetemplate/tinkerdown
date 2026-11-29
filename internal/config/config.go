@@ -32,6 +32,10 @@ type Config struct {
 	Webhooks    map[string]*Webhook     `yaml:"webhooks,omitempty"`
 	Outputs     map[string]*OutputConfig `yaml:"outputs,omitempty"`
 	Security    SecurityConfig          `yaml:"security,omitempty"`
+	// Redirects maps a URL path that no longer has a page to the path that
+	// replaced it. A request for a key that matches no page answers 301 to
+	// the value, so links to moved or merged pages keep working.
+	Redirects map[string]string `yaml:"redirects,omitempty"`
 
 	// Generation, when present, declares which of this project's sources and actions
 	// an LLM is allowed to wire up when generating an app. Its presence is what makes
@@ -1136,6 +1140,9 @@ func Load(configPath string) (*Config, error) {
 	if err := config.ValidateStyleTokens(); err != nil {
 		return nil, err
 	}
+	if err := config.ValidateRedirects(); err != nil {
+		return nil, err
+	}
 	// A bad stream or merge definition would otherwise surface only when a page
 	// using it is opened.
 	if err := config.ValidateStreamSources(); err != nil {
@@ -1177,5 +1184,48 @@ func (c *Config) Save(configPath string) error {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 
+	return nil
+}
+
+// ValidateRedirects rejects redirect entries that would misbehave at request
+// time: a path that isn't site-rooted or is protocol-relative ("//host"), a key
+// with a query or fragment (it can never match a request path), a key listed
+// both with and without a trailing slash, a key that redirects to itself, and a
+// target that is itself redirected (a chain, or a loop). Trailing slashes are
+// ignored when comparing, as the server matches both spellings.
+func (c *Config) ValidateRedirects() error {
+	norm := func(p string) string {
+		if p == "/" {
+			return p
+		}
+		return strings.TrimSuffix(p, "/")
+	}
+	keys := make(map[string]string, len(c.Redirects))
+	for from := range c.Redirects {
+		if other, dup := keys[norm(from)]; dup {
+			return fmt.Errorf("redirects: %q and %q are the same path; list it once", other, from)
+		}
+		keys[norm(from)] = from
+	}
+	for from, to := range c.Redirects {
+		for _, p := range []string{from, to} {
+			if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") {
+				return fmt.Errorf("redirects: %q -> %q: paths must start with a single / (no //host)", from, to)
+			}
+		}
+		if strings.ContainsAny(from, "?#") {
+			return fmt.Errorf("redirects: %q: a key can't contain ? or #; it would never match a request path", from)
+		}
+		target := to
+		if i := strings.IndexAny(target, "?#"); i >= 0 {
+			target = target[:i]
+		}
+		if norm(from) == norm(target) {
+			return fmt.Errorf("redirects: %q redirects to itself", from)
+		}
+		if _, ok := keys[norm(target)]; ok {
+			return fmt.Errorf("redirects: %q -> %q: the target is redirected too; point %q at the final path", from, to, from)
+		}
+	}
 	return nil
 }
