@@ -554,6 +554,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A page that moved answers with a redirect to its new path
+	// (tinkerdown.yaml redirects:). It runs before the no-pages guard so a site
+	// that only redirects still works.
+	if target, ok := s.redirectTarget(r.URL.Path); ok {
+		http.Redirect(w, r, withQuery(target, r.URL.RawQuery), redirectStatus(r.Method))
+		return
+	}
+
 	if len(s.routes) == 0 {
 		http.Error(w, "No pages available", http.StatusNotFound)
 		return
@@ -562,14 +570,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// sortRoutes orders the routes, so this is the same page on every run.
 	if r.URL.Path == "/" {
 		http.Redirect(w, r, s.routes[0].Pattern, http.StatusSeeOther)
-		return
-	}
-	// A page that moved answers 301 to its new path (tinkerdown.yaml redirects:).
-	if target, ok := s.redirectTarget(r.URL.Path); ok {
-		if r.URL.RawQuery != "" {
-			target += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, target, http.StatusMovedPermanently)
 		return
 	}
 	// A link that names a page another way reaches its canonical URL.
@@ -588,9 +588,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// pageAliases returns the canonical paths a request path may mean: the same
-// path with the trailing slash flipped, without a .html or .md suffix, or
-// without a trailing "index" ("/guides/index.html" → "/guides/").
 // redirectTarget looks path up in the configured redirects, with and without a
 // trailing slash, so "/old" and "/old/" both reach the new page.
 func (s *Server) redirectTarget(path string) (string, bool) {
@@ -605,6 +602,35 @@ func (s *Server) redirectTarget(path string) (string, bool) {
 	return "", false
 }
 
+// withQuery appends a request's query to a redirect target, before any
+// #fragment so the query isn't swallowed by it.
+func withQuery(target, rawQuery string) string {
+	if rawQuery == "" {
+		return target
+	}
+	frag := ""
+	if i := strings.Index(target, "#"); i >= 0 {
+		target, frag = target[:i], target[i:]
+	}
+	sep := "?"
+	if strings.Contains(target, "?") {
+		sep = "&"
+	}
+	return target + sep + rawQuery + frag
+}
+
+// redirectStatus is 301 for GET and HEAD and 308 otherwise, because many
+// clients turn a 301'd POST into a GET.
+func redirectStatus(method string) int {
+	if method == http.MethodGet || method == http.MethodHead {
+		return http.StatusMovedPermanently
+	}
+	return http.StatusPermanentRedirect
+}
+
+// pageAliases returns the canonical paths a request path may mean: the same
+// path with the trailing slash flipped, without a .html or .md suffix, or
+// without a trailing "index" ("/guides/index.html" → "/guides/").
 func pageAliases(path string) []string {
 	base := path
 	for _, ext := range []string{".html", ".md"} {

@@ -348,7 +348,9 @@ redirects:
   /reference/pubsub: /reference/api#topics
 ```
 
-A request for an old path answers `301 Moved Permanently` with the new path, with or without a trailing slash, and keeps the query string. A path that still has a page is served as the page, even if it's listed. `tinkerdown validate` rejects paths that don't start with `/`, an entry that redirects to itself, and a target that is redirected again.
+A request for an old path answers `301 Moved Permanently` with the new path (`308` for methods other than GET and HEAD), with or without a trailing slash, and keeps the query string. A target may carry a `#fragment`. A path that still has a page is served as the page, even if it's listed, and redirects can't override assets or other built-in routes.
+
+The server refuses to start, and `tinkerdown validate` reports an error, for a path that isn't a single-slash site path (`//host` is rejected), a key with `?` or `#`, a path listed both with and without a trailing slash, an entry that redirects to itself, and a target that is itself redirected.
 
 ## Validation
 

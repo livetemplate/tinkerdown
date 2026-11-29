@@ -599,6 +599,7 @@ func TestServerRedirects(t *testing.T) {
 		"/guides/old-scaling": "/guides/scaling",
 		"/recipes/gone/":      "/",
 		"/guides/scaling":     "/",
+		"/to-fragment":        "/guides/scaling#top",
 	}})
 	if err := srv.Discover(); err != nil {
 		t.Fatalf("Discover() error: %v", err)
@@ -614,6 +615,7 @@ func TestServerRedirects(t *testing.T) {
 		{"/recipes/gone", http.StatusMovedPermanently, "/"},
 		{"/guides/scaling", http.StatusOK, ""},
 		{"/never-existed", http.StatusNotFound, ""},
+		{"/to-fragment?x=1", http.StatusMovedPermanently, "/guides/scaling?x=1#top"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -625,5 +627,35 @@ func TestServerRedirects(t *testing.T) {
 				t.Errorf("Location = %q, want %q", got, tc.location)
 			}
 		})
+	}
+}
+
+func TestServerRedirectsPOSTKeepsMethod(t *testing.T) {
+	// A 301 turns many clients' POST into a GET; a non-GET request gets 308.
+	tmpDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tmpDir, "index.md"), []byte("# Home\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewWithConfig(tmpDir, &config.Config{Redirects: map[string]string{"/old": "/"}})
+	if err := srv.Discover(); err != nil {
+		t.Fatalf("Discover() error: %v", err)
+	}
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest("POST", "/old", nil))
+	if w.Code != http.StatusPermanentRedirect {
+		t.Fatalf("POST status = %d, want 308", w.Code)
+	}
+}
+
+func TestServerRedirectsWithoutPages(t *testing.T) {
+	// A site with no pages still answers its redirects.
+	srv := NewWithConfig(t.TempDir(), &config.Config{Redirects: map[string]string{"/old": "/elsewhere"}})
+	if err := srv.Discover(); err != nil {
+		t.Fatalf("Discover() error: %v", err)
+	}
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest("GET", "/old", nil))
+	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/elsewhere" {
+		t.Fatalf("got %d %q, want 301 /elsewhere", w.Code, w.Header().Get("Location"))
 	}
 }

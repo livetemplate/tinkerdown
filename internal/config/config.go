@@ -1188,17 +1188,42 @@ func (c *Config) Save(configPath string) error {
 }
 
 // ValidateRedirects rejects redirect entries that would misbehave at request
-// time: paths that aren't site-rooted, a target that is itself redirected
-// (a chain, or a loop), and a key that redirects to itself.
+// time: a path that isn't site-rooted or is protocol-relative ("//host"), a key
+// with a query or fragment (it can never match a request path), a key listed
+// both with and without a trailing slash, a key that redirects to itself, and a
+// target that is itself redirected (a chain, or a loop). Trailing slashes are
+// ignored when comparing, as the server matches both spellings.
 func (c *Config) ValidateRedirects() error {
-	for from, to := range c.Redirects {
-		if !strings.HasPrefix(from, "/") || !strings.HasPrefix(to, "/") {
-			return fmt.Errorf("redirects: %q -> %q: both paths must start with /", from, to)
+	norm := func(p string) string {
+		if p == "/" {
+			return p
 		}
-		if strings.TrimSuffix(from, "/") == strings.TrimSuffix(to, "/") {
+		return strings.TrimSuffix(p, "/")
+	}
+	keys := make(map[string]string, len(c.Redirects))
+	for from := range c.Redirects {
+		if other, dup := keys[norm(from)]; dup {
+			return fmt.Errorf("redirects: %q and %q are the same path; list it once", other, from)
+		}
+		keys[norm(from)] = from
+	}
+	for from, to := range c.Redirects {
+		for _, p := range []string{from, to} {
+			if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") {
+				return fmt.Errorf("redirects: %q -> %q: paths must start with a single / (no //host)", from, to)
+			}
+		}
+		if strings.ContainsAny(from, "?#") {
+			return fmt.Errorf("redirects: %q: a key can't contain ? or #; it would never match a request path", from)
+		}
+		target := to
+		if i := strings.IndexAny(target, "?#"); i >= 0 {
+			target = target[:i]
+		}
+		if norm(from) == norm(target) {
 			return fmt.Errorf("redirects: %q redirects to itself", from)
 		}
-		if _, ok := c.Redirects[to]; ok {
+		if _, ok := keys[norm(target)]; ok {
 			return fmt.Errorf("redirects: %q -> %q: the target is redirected too; point %q at the final path", from, to, from)
 		}
 	}
