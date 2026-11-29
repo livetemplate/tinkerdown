@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/livetemplate/tinkerdown/internal/config"
 )
 
 func TestMdToPattern(t *testing.T) {
@@ -573,5 +575,55 @@ func TestServeWebSocketEmptyRoutes(t *testing.T) {
 	body := w.Body.String()
 	if !strings.Contains(body, "No pages available") {
 		t.Errorf("Expected 'No pages available' error, got: %s", body)
+	}
+}
+
+func TestServerRedirects(t *testing.T) {
+	// tinkerdown.yaml redirects: a moved page answers 301 to its new path, with
+	// or without a trailing slash, keeping the query. A path that still has a
+	// page is served, even if it is also listed.
+	tmpDir := t.TempDir()
+	for name, body := range map[string]string{
+		"index.md":          "# Home\n",
+		"guides/scaling.md": "# Scaling\n",
+	} {
+		path := filepath.Join(tmpDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := NewWithConfig(tmpDir, &config.Config{Redirects: map[string]string{
+		"/guides/old-scaling": "/guides/scaling",
+		"/recipes/gone/":      "/",
+		"/guides/scaling":     "/",
+	}})
+	if err := srv.Discover(); err != nil {
+		t.Fatalf("Discover() error: %v", err)
+	}
+	for _, tc := range []struct {
+		path     string
+		status   int
+		location string
+	}{
+		{"/guides/old-scaling", http.StatusMovedPermanently, "/guides/scaling"},
+		{"/guides/old-scaling/", http.StatusMovedPermanently, "/guides/scaling"},
+		{"/guides/old-scaling?x=1", http.StatusMovedPermanently, "/guides/scaling?x=1"},
+		{"/recipes/gone", http.StatusMovedPermanently, "/"},
+		{"/guides/scaling", http.StatusOK, ""},
+		{"/never-existed", http.StatusNotFound, ""},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+			if w.Code != tc.status {
+				t.Fatalf("status = %d, want %d", w.Code, tc.status)
+			}
+			if got := w.Header().Get("Location"); got != tc.location {
+				t.Errorf("Location = %q, want %q", got, tc.location)
+			}
+		})
 	}
 }

@@ -51,6 +51,10 @@ api:
     burst: 20
     max_tracked_ips: 10000
 
+# Moved pages: old path -> new path, answered with a 301
+redirects:
+  /guides/old-name: /guides/new-name
+
 # Global styling (can also be per-page in frontmatter)
 styling:
   theme: clean  # clean, dark, minimal
@@ -333,6 +337,18 @@ sources:
     headers:
       Authorization: Bearer ${API_TOKEN}
 ```
+
+## Redirects
+
+When a page moves or merges into another, list its old path so existing links keep working:
+
+```yaml
+redirects:
+  /recipes/apps/counter: /getting-started/your-first-app
+  /reference/pubsub: /reference/api#topics
+```
+
+A request for an old path answers `301 Moved Permanently` with the new path, with or without a trailing slash, and keeps the query string. A path that still has a page is served as the page, even if it's listed. `tinkerdown validate` rejects paths that don't start with `/`, an entry that redirects to itself, and a target that is redirected again.
 
 ## Validation
 

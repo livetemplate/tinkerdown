@@ -564,6 +564,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.routes[0].Pattern, http.StatusSeeOther)
 		return
 	}
+	// A page that moved answers 301 to its new path (tinkerdown.yaml redirects:).
+	if target, ok := s.redirectTarget(r.URL.Path); ok {
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+		return
+	}
 	// A link that names a page another way reaches its canonical URL.
 	for _, alt := range pageAliases(r.URL.Path) {
 		if route := s.findRoute(alt); route != nil {
@@ -583,6 +591,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // pageAliases returns the canonical paths a request path may mean: the same
 // path with the trailing slash flipped, without a .html or .md suffix, or
 // without a trailing "index" ("/guides/index.html" → "/guides/").
+// redirectTarget looks path up in the configured redirects, with and without a
+// trailing slash, so "/old" and "/old/" both reach the new page.
+func (s *Server) redirectTarget(path string) (string, bool) {
+	if s.config == nil || len(s.config.Redirects) == 0 {
+		return "", false
+	}
+	for _, p := range []string{path, strings.TrimSuffix(path, "/"), path + "/"} {
+		if target, ok := s.config.Redirects[p]; ok {
+			return target, true
+		}
+	}
+	return "", false
+}
+
 func pageAliases(path string) []string {
 	base := path
 	for _, ext := range []string{".html", ".md"} {

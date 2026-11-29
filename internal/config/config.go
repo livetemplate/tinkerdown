@@ -32,6 +32,10 @@ type Config struct {
 	Webhooks    map[string]*Webhook     `yaml:"webhooks,omitempty"`
 	Outputs     map[string]*OutputConfig `yaml:"outputs,omitempty"`
 	Security    SecurityConfig          `yaml:"security,omitempty"`
+	// Redirects maps a URL path that no longer has a page to the path that
+	// replaced it. A request for a key that matches no page answers 301 to
+	// the value, so links to moved or merged pages keep working.
+	Redirects map[string]string `yaml:"redirects,omitempty"`
 
 	// Generation, when present, declares which of this project's sources and actions
 	// an LLM is allowed to wire up when generating an app. Its presence is what makes
@@ -1136,6 +1140,9 @@ func Load(configPath string) (*Config, error) {
 	if err := config.ValidateStyleTokens(); err != nil {
 		return nil, err
 	}
+	if err := config.ValidateRedirects(); err != nil {
+		return nil, err
+	}
 	// A bad stream or merge definition would otherwise surface only when a page
 	// using it is opened.
 	if err := config.ValidateStreamSources(); err != nil {
@@ -1177,5 +1184,23 @@ func (c *Config) Save(configPath string) error {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 
+	return nil
+}
+
+// ValidateRedirects rejects redirect entries that would misbehave at request
+// time: paths that aren't site-rooted, a target that is itself redirected
+// (a chain, or a loop), and a key that redirects to itself.
+func (c *Config) ValidateRedirects() error {
+	for from, to := range c.Redirects {
+		if !strings.HasPrefix(from, "/") || !strings.HasPrefix(to, "/") {
+			return fmt.Errorf("redirects: %q -> %q: both paths must start with /", from, to)
+		}
+		if strings.TrimSuffix(from, "/") == strings.TrimSuffix(to, "/") {
+			return fmt.Errorf("redirects: %q redirects to itself", from)
+		}
+		if _, ok := c.Redirects[to]; ok {
+			return fmt.Errorf("redirects: %q -> %q: the target is redirected too; point %q at the final path", from, to, from)
+		}
+	}
 	return nil
 }
