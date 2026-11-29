@@ -11,6 +11,8 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.0] - 2026-11-29
+
 ### Added
 
 - **`redirects:` in `tinkerdown.yaml`.** Maps a moved page's old path to its new
