@@ -11,6 +11,15 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A stream source's command stops with serve, not only its shell.** v0.12.1
+  had the kernel kill a source's shell when serve died. A shell that runs its
+  command as a child, as `dash` does for every command and any shell does for a
+  pipeline, left that command running. On Ubuntu that was every source. Each
+  source now has a watchdog that kills the source's whole process group when
+  serve exits, by any means. It works on macOS too.
+
 ## [v0.12.1] - 2026-12-02
 
 ### Fixed
