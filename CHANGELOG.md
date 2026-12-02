@@ -11,6 +11,15 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A stream source stops when serve dies, however it dies.** Each source
+  command runs in its own process group, and serve stops those groups when it
+  shuts down. A serve that was SIGKILLed or crashed never got to, so its sources
+  ran on forever. On Linux the kernel now kills a source's shell when serve dies.
+  One leftover polling loop per repo kept calling `gh run list` once a second
+  after a killed e2e run, and used up the GitHub API quota.
+
 ## [v0.12.0] - 2026-11-29
 
 ### Added
