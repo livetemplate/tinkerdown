@@ -94,10 +94,38 @@ func testServeStopsStreamCommands(t *testing.T, sig syscall.Signal) {
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
-	for syscall.Kill(sourcePID, 0) == nil {
+	for processRunning(sourcePID) {
 		if time.Now().After(deadline) {
-			t.Fatalf("source process %d still running 5s after serve exited", sourcePID)
+			t.Fatalf("source process %d still running 5s after serve exited (state %q)", sourcePID, procState(sourcePID))
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// processRunning reports whether pid is still executing. Signal 0 alone can't
+// tell: it also succeeds for a zombie, a process that has exited and waits for
+// its parent to reap it. A killed serve orphans its source, and the source's
+// new parent (init, or a CI runner acting as subreaper) may take its time. An
+// exited process holds no resources, so a zombie counts as stopped.
+func processRunning(pid int) bool {
+	if syscall.Kill(pid, 0) != nil {
+		return false
+	}
+	return procState(pid) != "Z"
+}
+
+// procState returns the one-letter process state from /proc/<pid>/stat, or ""
+// where /proc doesn't exist or the process is gone. The state follows the
+// command name, which is in parentheses and may itself contain parentheses.
+func procState(pid int) string {
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return ""
+	}
+	i := strings.LastIndexByte(string(raw), ')')
+	fields := strings.Fields(string(raw[i+1:]))
+	if i < 0 || len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
