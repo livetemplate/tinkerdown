@@ -11,6 +11,8 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.1] - 2026-12-02
+
 ### Fixed
 
 - **A stream source stops when serve dies, however it dies.** Each source
