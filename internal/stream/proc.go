@@ -85,27 +85,37 @@ func shellCmd(ctx context.Context, spec InputSpec) *exec.Cmd {
 // read returns, and the watchdog kills the group. It runs in its own group so
 // a terminal's Ctrl-C doesn't take it out before tinkerdown has shut down.
 func watchGroup(cmd *exec.Cmd) (release func()) {
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		return func() {}
-	}
 	// The source's shell leads its group (Setpgid), so its pid is the group id.
-	w := exec.Command("/bin/sh", "-c", `read _; kill -KILL -- "-$1" 2>/dev/null`, "sh", strconv.Itoa(cmd.Process.Pid))
-	w.Stdin = pr
-	w.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	err = w.Start()
-	pr.Close()
+	w, hold, err := startWatchdog(cmd.Process.Pid)
 	if err != nil {
-		pw.Close()
+		log.Printf("stream: no watchdog for process group %d, its command may outlive a killed serve: %v", cmd.Process.Pid, err)
 		return func() {}
 	}
 	return func() {
 		// Kill before closing the pipe: once the command is reaped its group
 		// id can be reused, and the watchdog must not fire at a stranger.
 		_ = w.Process.Kill()
-		pw.Close()
+		hold.Close()
 		_ = w.Wait()
 	}
+}
+
+// startWatchdog starts the shell that kills process group pgid once hold, the
+// pipe's only write end, is closed.
+func startWatchdog(pgid int) (w *exec.Cmd, hold *os.File, err error) {
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer pr.Close()
+	w = exec.Command("/bin/sh", "-c", `read _; kill -KILL -- "-$1" 2>/dev/null`, "sh", strconv.Itoa(pgid))
+	w.Stdin = pr
+	w.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := w.Start(); err != nil {
+		pw.Close()
+		return nil, nil, err
+	}
+	return w, pw, nil
 }
 
 func runOnce(ctx context.Context, spec InputSpec, b *Buffer) error {
