@@ -102,13 +102,16 @@ func watchGroup(cmd *exec.Cmd) (release func()) {
 
 // startWatchdog starts the shell that kills process group pgid once hold, the
 // pipe's only write end, is closed.
+//
+// The kill is spelled "-s KILL --": dash rejects "kill -KILL -- -pgid" with
+// "Illegal number", and bash accepts both.
 func startWatchdog(pgid int) (w *exec.Cmd, hold *os.File, err error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, nil, err
 	}
 	defer pr.Close()
-	w = exec.Command("/bin/sh", "-c", `read _; kill -KILL -- "-$1" 2>/dev/null`, "sh", strconv.Itoa(pgid))
+	w = exec.Command("/bin/sh", "-c", `read _; kill -s KILL -- "-$1" 2>/dev/null`, "sh", strconv.Itoa(pgid))
 	w.Stdin = pr
 	w.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := w.Start(); err != nil {
