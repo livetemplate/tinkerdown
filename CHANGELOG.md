@@ -11,6 +11,8 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.2] - 2026-12-03
+
 ### Fixed
 
 - **A stream source's command stops with serve, not only its shell.** v0.12.1
