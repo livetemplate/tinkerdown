@@ -33,7 +33,15 @@ func TestWatchdogKillsTheGroupWhenItsPipeCloses(t *testing.T) {
 	}
 
 	hold.Close()
-	_ = cmd.Wait() // reap the shell, so only a surviving sleep keeps the group alive
+	// Reap the shell, so only a surviving sleep keeps the group alive. A
+	// watchdog that fails to kill would leave Wait blocked, so bound it.
+	reaped := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(reaped) }()
+	select {
+	case <-reaped:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the shell of group %d is still running 5s after the pipe closed", group)
+	}
 
 	deadline := time.Now().Add(5 * time.Second)
 	for syscall.Kill(-group, 0) == nil {
