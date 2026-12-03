@@ -20,8 +20,12 @@ import (
 // records its PID and then stays up, opens it in the browser so the source
 // starts, then stops serve alone, with SIGINT and with SIGKILL. Each source
 // runs in its own process group, so nothing else stops it: once serve is
-// gone, the source process must be gone too. Before the fix, a killed serve
-// left its sources running forever.
+// gone, every process in that group must be gone too. Before the fix, a
+// killed serve left its sources running forever.
+//
+// The source's shell runs sleep as a child and stays up as its parent, the
+// way dash runs every command and any shell runs a pipeline. Killing only the
+// shell would leave the sleep behind, so the test watches the whole group.
 func TestServeStopsStreamCommandsWhenItExits(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGKILL} {
 		t.Run(sig.String(), func(t *testing.T) { testServeStopsStreamCommands(t, sig) })
@@ -45,18 +49,18 @@ func testServeStopsStreamCommands(t *testing.T, sig syscall.Signal) {
 	}
 	serverLog := &syncBuffer{}
 	cmd := exec.Command(bin, "serve", dir, "--allow-exec", "--port", fmt.Sprint(port),
-		"--", "sh", "-c", "echo $$ > "+pidFile+"; echo source-started; exec sleep 1000")
+		"--", "sh", "-c", "echo $$ > "+pidFile+"; echo source-started; sleep 1000; :")
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = serverLog, serverLog
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	sourcePID := 0
+	sourcePID, group := 0, 0
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		if sourcePID > 0 {
-			_ = syscall.Kill(-sourcePID, syscall.SIGKILL)
+		if group > 0 {
+			_ = syscall.Kill(-group, syscall.SIGKILL)
 		}
 		if t.Failed() {
 			t.Logf("server log:\n%s", serverLog.String())
@@ -82,6 +86,12 @@ func testServeStopsStreamCommands(t *testing.T, sig syscall.Signal) {
 		t.Fatal(err)
 	}
 
+	// Read the group while the source is alive; afterwards it is gone.
+	group, err = syscall.Getpgid(sourcePID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if err := cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
@@ -94,38 +104,10 @@ func testServeStopsStreamCommands(t *testing.T, sig syscall.Signal) {
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
-	for processRunning(sourcePID) {
+	for syscall.Kill(-group, 0) == nil {
 		if time.Now().After(deadline) {
-			t.Fatalf("source process %d still running 5s after serve exited (state %q)", sourcePID, procState(sourcePID))
+			t.Fatalf("process group %d of the source still has a process 5s after serve exited", group)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-// processRunning reports whether pid is still executing. Signal 0 alone can't
-// tell: it also succeeds for a zombie, a process that has exited and waits for
-// its parent to reap it. A killed serve orphans its source, and the source's
-// new parent (init, or a CI runner acting as subreaper) may take its time. An
-// exited process holds no resources, so a zombie counts as stopped.
-func processRunning(pid int) bool {
-	if syscall.Kill(pid, 0) != nil {
-		return false
-	}
-	return procState(pid) != "Z"
-}
-
-// procState returns the one-letter process state from /proc/<pid>/stat, or ""
-// where /proc doesn't exist or the process is gone. The state follows the
-// command name, which is in parentheses and may itself contain parentheses.
-func procState(pid int) string {
-	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return ""
-	}
-	i := strings.LastIndexByte(string(raw), ')')
-	fields := strings.Fields(string(raw[i+1:]))
-	if i < 0 || len(fields) == 0 {
-		return ""
-	}
-	return fields[0]
 }

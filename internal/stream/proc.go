@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -70,6 +71,53 @@ func shellCmd(ctx context.Context, spec InputSpec) *exec.Cmd {
 	return cmd
 }
 
+// watchGroup starts a watchdog that kills a started command's whole process
+// group when tinkerdown dies, however it dies. The returned func stops the
+// watchdog; call it once the command has been waited for.
+//
+// dieWithParent only reaches the shell. A shell that forks its command, as
+// dash does for every command and any shell does for a pipeline, leaves that
+// command running when the shell is killed. And a SIGKILLed tinkerdown never
+// gets to run cmd.Cancel.
+//
+// The watchdog is a second shell blocked reading a pipe whose only write end
+// this process holds. The kernel closes that end when tinkerdown exits, the
+// read returns, and the watchdog kills the group. It runs in its own group so
+// a terminal's Ctrl-C doesn't take it out before tinkerdown has shut down.
+func watchGroup(cmd *exec.Cmd) (release func()) {
+	// The source's shell leads its group (Setpgid), so its pid is the group id.
+	w, hold, err := startWatchdog(cmd.Process.Pid)
+	if err != nil {
+		log.Printf("stream: no watchdog for process group %d, its command may outlive a killed serve: %v", cmd.Process.Pid, err)
+		return func() {}
+	}
+	return func() {
+		// Kill before closing the pipe: once the command is reaped its group
+		// id can be reused, and the watchdog must not fire at a stranger.
+		_ = w.Process.Kill()
+		hold.Close()
+		_ = w.Wait()
+	}
+}
+
+// startWatchdog starts the shell that kills process group pgid once hold, the
+// pipe's only write end, is closed.
+func startWatchdog(pgid int) (w *exec.Cmd, hold *os.File, err error) {
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer pr.Close()
+	w = exec.Command("/bin/sh", "-c", `read _; kill -KILL -- "-$1" 2>/dev/null`, "sh", strconv.Itoa(pgid))
+	w.Stdin = pr
+	w.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := w.Start(); err != nil {
+		pw.Close()
+		return nil, nil, err
+	}
+	return w, pw, nil
+}
+
 func runOnce(ctx context.Context, spec InputSpec, b *Buffer) error {
 	cmd := shellCmd(ctx, spec)
 	stdout, err := cmd.StdoutPipe()
@@ -83,6 +131,7 @@ func runOnce(ctx context.Context, spec InputSpec, b *Buffer) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	defer watchGroup(cmd)()
 
 	var wg sync.WaitGroup
 	wg.Go(func() { pump(ctx, stdout, spec, "stdout", b) })
@@ -197,7 +246,11 @@ func collectRun(ctx context.Context, spec InputSpec, now func() time.Time) listR
 	defer cancel()
 	cmd := shellCmd(runCtx, spec)
 	cmd.Stdout, cmd.Stderr = split, stderr
-	run.err = cmd.Run()
+	if run.err = cmd.Start(); run.err == nil {
+		release := watchGroup(cmd)
+		run.err = cmd.Wait()
+		release()
+	}
 	if runCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
 		run.err = fmt.Errorf("stopped after %s without exiting", ListRunTimeout)
 	}
