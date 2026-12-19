@@ -1016,6 +1016,10 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, route *Route)
 	// receives the visitor's cookies and whose HTML lands in the page.
 	if !s.remotePage {
 		html = tinkerdown.ProcessEmbedLvt(html, r, w.Header())
+		if len(w.Header().Values("Set-Cookie")) > 0 {
+			// The page now carries one visitor's session: no shared cache.
+			w.Header().Set("Cache-Control", "private, no-cache, must-revalidate")
+		}
 	}
 	if s.remotePage {
 		// A page from a URL runs no inline script but tinkerdown's own, which

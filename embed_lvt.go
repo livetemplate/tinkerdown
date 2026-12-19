@@ -116,7 +116,7 @@ func (j embedCookies) add(upstreamURL string, set []*http.Cookie) {
 		j[origin] = map[string]string{}
 	}
 	for _, c := range set {
-		if c.MaxAge < 0 {
+		if c.MaxAge < 0 || (!c.Expires.IsZero() && c.Expires.Before(time.Now())) {
 			delete(j[origin], c.Name)
 			continue
 		}

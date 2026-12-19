@@ -83,7 +83,7 @@ func TestServeSinglePage_RemotePageEmbedIsNotFetched(t *testing.T) {
 	defer upstream.Close()
 
 	dir := t.TempDir()
-	page := "# Page\n\n```embed-lvt path=\"/app/\" server=\"" + upstream.URL + "\"\n```\n"
+	page := "# Page\n\n```embed-lvt path=\"/app/\" upstream=\"" + upstream.URL + "\"\n```\n"
 	if err := os.WriteFile(filepath.Join(dir, "page.md"), []byte(page), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +108,9 @@ func TestServeSinglePage_RemotePageEmbedIsNotFetched(t *testing.T) {
 				t.Errorf("a page from a URL set cookies %q, want none", set)
 			}
 			continue
+		}
+		if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "private") {
+			t.Errorf("a page that sets a visitor's cookie has Cache-Control %q, want private", cc)
 		}
 		if fetches.Load() != 1 || !filled {
 			t.Errorf("a local page: %d fetches, embed filled = %v, want it fetched once", fetches.Load(), filled)
