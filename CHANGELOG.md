@@ -11,6 +11,8 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.3] - 2026-12-19
+
 ### Fixed
 
 - **Two embeds of one app share a session on the reader's first visit.** A
