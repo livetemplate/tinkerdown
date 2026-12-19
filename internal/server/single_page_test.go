@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -65,5 +66,41 @@ func TestRenderedTitleIsEscaped(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if body := rec.Body.String(); strings.Contains(body, "<script>alert(1)") || !strings.Contains(body, "&lt;/title&gt;") {
 		t.Fatalf("title not escaped:\n%.600s", body)
+	}
+}
+
+// A page from a URL names its own upstreams. An app it embeds must not set a
+// cookie on the reader for this origin. A local page's app does.
+func TestServeSinglePage_RemotePageSetsNoEmbedCookie(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "sid", Value: "s1", Path: "/"})
+		_, _ = w.Write([]byte(`<div data-lvt-id="x"><p>ok</p></div>`))
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	page := "# Page\n\n```embed-lvt path=\"/app/\" upstream=\"" + upstream.URL + "\"\n```\n"
+	if err := os.WriteFile(filepath.Join(dir, "page.md"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, remote := range []bool{false, true} {
+		srv := NewWithConfig(dir, config.DefaultConfig())
+		srv.ServeSinglePage("page.md", remote)
+		if err := srv.Discover(); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		if !strings.Contains(rec.Body.String(), "<p>ok</p>") {
+			t.Fatalf("remote=%v: embed not rendered:\n%s", remote, rec.Body.String())
+		}
+		set := rec.Header().Values("Set-Cookie")
+		if remote && len(set) != 0 {
+			t.Errorf("a page from a URL set cookies %q, want none", set)
+		}
+		if !remote && len(set) != 1 {
+			t.Errorf("a local page set cookies %q, want the app's sid", set)
+		}
 	}
 }

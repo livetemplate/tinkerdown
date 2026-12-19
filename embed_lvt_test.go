@@ -383,3 +383,24 @@ func TestProcessEmbedLvt_SessionsStayPerUpstream(t *testing.T) {
 		t.Errorf("upstreams saw %q and %q, want %q each: one app's cookie must not go to another", *seenA, *seenB, want)
 	}
 }
+
+// An upstream that redirects to another origin must not get that origin's
+// cookie filed under its own name, or set on the reader.
+func TestProcessEmbedLvt_RedirectToAnotherOriginSetsNoCookie(t *testing.T) {
+	other, _ := sessionUpstream(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/", http.StatusFound)
+	}))
+	t.Cleanup(upstream.Close)
+	attrs := `data-embed-path="/" data-embed-upstream="` + upstream.URL + `"`
+
+	header := http.Header{}
+	got := ProcessEmbedLvt(embedPlaceholder("b1", attrs), httptest.NewRequest("GET", "/", nil), header)
+
+	if !strings.Contains(got, "<p>ok</p>") {
+		t.Fatalf("embed did not render after the redirect:\n%s", got)
+	}
+	if set := header.Values("Set-Cookie"); len(set) != 0 {
+		t.Errorf("page sets cookies %q from another origin, want none", set)
+	}
+}

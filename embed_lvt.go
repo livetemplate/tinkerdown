@@ -248,6 +248,10 @@ func fetchUpstream(upstreamURL string, req *http.Request, cookieHeader string, t
 	if err != nil {
 		return "", nil, fmt.Errorf("read body: %w", err)
 	}
+	// After a redirect to another origin, the cookies are that origin's.
+	if resp.Request != nil && embedOrigin(resp.Request.URL.String()) != embedOrigin(upstreamURL) {
+		return string(body), nil, nil
+	}
 	return string(body), resp.Cookies(), nil
 }
 

@@ -1011,7 +1011,12 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, route *Route)
 	// Resolve embed-lvt placeholders against their upstream LiveTemplate
 	// apps. Runs per-request, with the visitor's cookies. A session cookie
 	// that an app sets goes to the visitor, so the embeds' WebSockets carry it.
-	html = tinkerdown.ProcessEmbedLvt(html, r, w.Header())
+	// A page from a URL names its own upstreams, so it sets no cookie here.
+	embedCookies := w.Header()
+	if s.remotePage {
+		embedCookies = nil
+	}
+	html = tinkerdown.ProcessEmbedLvt(html, r, embedCookies)
 	if s.remotePage {
 		// A page from a URL runs no inline script but tinkerdown's own, which
 		// carries this response's nonce. Its markup was checked at startup to
