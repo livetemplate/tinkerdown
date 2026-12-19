@@ -20,6 +20,11 @@ Earlier releases (v0.1.x) are documented in the
   not reach the other until a later visit. The page now sends the cookie with
   the later fetches and passes it to the reader's browser. `ProcessEmbedLvt`
   takes the response header as a third argument.
+- **A page from a URL can't make the server fetch an embed.** The check on
+  such a page refused an `embed-lvt` block with `upstream`, and let one with
+  `server` or only a path through. The server then fetched that address with
+  the reader's cookies and put its HTML in the page. A page from a URL now
+  gets no embed fetch.
 
 ## [v0.12.2] - 2026-12-03
 
