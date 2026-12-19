@@ -1009,9 +1009,18 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, route *Route)
 
 	html := s.renderPage(route.Page, r.URL.Path, r.Host, detectWSScheme(r))
 	// Resolve embed-lvt placeholders against their upstream LiveTemplate
-	// apps. Runs per-request so each visitor gets a fresh upstream session
-	// and forwards their cookies/auth context.
-	html = tinkerdown.ProcessEmbedLvt(html, r)
+	// apps. Runs per-request, with the visitor's cookies. A session cookie
+	// that an app sets goes to the visitor, so the embeds' WebSockets carry it.
+	//
+	// A page from a URL gets none of this: it would choose the address that
+	// receives the visitor's cookies and whose HTML lands in the page.
+	if !s.remotePage {
+		html = tinkerdown.ProcessEmbedLvt(html, r, w.Header())
+		if len(w.Header().Values("Set-Cookie")) > 0 {
+			// The page now carries one visitor's session: no shared cache.
+			w.Header().Set("Cache-Control", "private, no-cache, must-revalidate")
+		}
+	}
 	if s.remotePage {
 		// A page from a URL runs no inline script but tinkerdown's own, which
 		// carries this response's nonce. Its markup was checked at startup to

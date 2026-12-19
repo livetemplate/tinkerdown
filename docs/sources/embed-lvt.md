@@ -114,12 +114,23 @@ If your upstream app is on a different host, two things are needed:
 
 ## Multiple embeds on one page
 
-Each embed-lvt block is independent by default — even when two blocks
-point at the same upstream, they get separate WebSocket connections.
+Each embed-lvt block has its own WebSocket connection. Blocks that
+point at one upstream run in one session of that app, also on the
+reader's first visit:
 
-To split *one* upstream session across multiple regions of the docs
-page (e.g. control panel up top, output further down), give both
-blocks the same `session` value:
+1. While the page renders, a session cookie that the upstream sets for
+   one block goes with the fetches for the later blocks.
+2. The page response passes that cookie to the reader's browser, so
+   each block's WebSocket sends it.
+
+Step 2 needs the browser to reach the upstream through the docs origin
+(`upstream`, or a path-only block). With `server`, the upstream sets its
+own cookie on its own origin.
+
+So one upstream session can cover several regions of the page, for
+example a control panel at the top and its output further down. The
+`session` attribute names such a group for the author. It does not
+change how the blocks connect:
 
 ````markdown
 Pick a date range:

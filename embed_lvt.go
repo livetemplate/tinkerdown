@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -45,9 +47,15 @@ type embedAttrs struct {
 
 // ProcessEmbedLvt scans rendered page HTML for `embed-lvt` placeholders
 // and replaces each with the wrapper HTML returned by the upstream
-// LiveTemplate app. Forwards the docs reader's Cookie and Accept-Language
-// headers so cookie-based auth keeps working when apps share a cookie
-// domain.
+// LiveTemplate app.
+//
+// One call acts as one browser towards the upstreams. The reader's Cookie
+// and Accept-Language headers go with every fetch. A cookie that an
+// upstream sets goes with the later fetches to that upstream, so two
+// embeds of one app share the session the first one started. When the
+// browser reaches the upstream through the docs origin, the cookie is also
+// added to respHeader, so the reader's WebSockets carry it. respHeader may
+// be nil.
 //
 // On error or timeout, the placeholder becomes a small "live demo
 // unavailable" badge and the page renders without the embed.
@@ -55,7 +63,8 @@ type embedAttrs struct {
 // Same-origin embeds (path-only, no `server` attribute) resolve against
 // the request's host so the docs site can embed apps proxied through
 // itself with zero CORS or origin configuration.
-func ProcessEmbedLvt(htmlStr string, req *http.Request) string {
+func ProcessEmbedLvt(htmlStr string, req *http.Request, respHeader http.Header) string {
+	jar := embedCookies{}
 	return embedLvtRe.ReplaceAllStringFunc(htmlStr, func(match string) string {
 		attrs := parseEmbedAttrs(match)
 		upstreamURL, err := buildUpstreamURL(attrs, req)
@@ -63,9 +72,18 @@ func ProcessEmbedLvt(htmlStr string, req *http.Request) string {
 			return embedUnavailableBadge(attrs, "configuration error")
 		}
 
-		body, err := fetchUpstream(upstreamURL, req, attrs.timeout)
+		body, set, err := fetchUpstream(upstreamURL, req, jar.header(upstreamURL, req), attrs.timeout)
 		if err != nil {
 			return embedUnavailableBadge(attrs, err.Error())
+		}
+		jar.add(upstreamURL, set)
+		if attrs.server == "" && respHeader != nil {
+			for _, c := range set {
+				c.Domain = "" // the reader holds it for the docs origin
+				if v := c.String(); v != "" {
+					respHeader.Add("Set-Cookie", v)
+				}
+			}
 		}
 
 		wrapperHTML := extractLvtWrapper(body)
@@ -75,6 +93,59 @@ func ProcessEmbedLvt(htmlStr string, req *http.Request) string {
 
 		return renderEmbed(attrs, wrapperHTML)
 	})
+}
+
+// embedCookies holds the cookies that upstreams set while one page renders,
+// by upstream origin and cookie name.
+type embedCookies map[string]map[string]string
+
+func embedOrigin(upstreamURL string) string {
+	u, err := url.Parse(upstreamURL)
+	if err != nil {
+		return upstreamURL
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func (j embedCookies) add(upstreamURL string, set []*http.Cookie) {
+	if len(set) == 0 {
+		return
+	}
+	origin := embedOrigin(upstreamURL)
+	if j[origin] == nil {
+		j[origin] = map[string]string{}
+	}
+	for _, c := range set {
+		if c.MaxAge < 0 || (!c.Expires.IsZero() && c.Expires.Before(time.Now())) {
+			delete(j[origin], c.Name)
+			continue
+		}
+		j[origin][c.Name] = c.Value
+	}
+}
+
+// header returns the Cookie header for a fetch to upstreamURL: the reader's
+// cookies, with the ones this upstream set during the render in place of a
+// reader's cookie of the same name.
+func (j embedCookies) header(upstreamURL string, req *http.Request) string {
+	set := j[embedOrigin(upstreamURL)]
+	var parts []string
+	if req != nil {
+		for _, c := range req.Cookies() {
+			if _, replaced := set[c.Name]; !replaced {
+				parts = append(parts, c.Name+"="+c.Value)
+			}
+		}
+	}
+	names := make([]string, 0, len(set))
+	for name := range set {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		parts = append(parts, name+"="+set[name])
+	}
+	return strings.Join(parts, "; ")
 }
 
 // parseEmbedAttrs reads the placeholder's data-* and style attributes
@@ -137,10 +208,10 @@ func buildUpstreamURL(a embedAttrs, req *http.Request) (string, error) {
 	return server + a.path, nil
 }
 
-// fetchUpstream performs the GET. Forwards Cookie and Accept-Language
-// from the docs request when present so the upstream sees the same
-// auth context.
-func fetchUpstream(upstreamURL string, req *http.Request, timeout time.Duration) (string, error) {
+// fetchUpstream performs the GET with the given Cookie header and the
+// reader's Accept-Language. It returns the body and the cookies the
+// upstream set.
+func fetchUpstream(upstreamURL string, req *http.Request, cookieHeader string, timeout time.Duration) (string, []*http.Cookie, error) {
 	ctx := context.Background()
 	if req != nil {
 		ctx = req.Context()
@@ -150,12 +221,12 @@ func fetchUpstream(upstreamURL string, req *http.Request, timeout time.Duration)
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, upstreamURL, nil)
 	if err != nil {
-		return "", fmt.Errorf("build request: %w", err)
+		return "", nil, fmt.Errorf("build request: %w", err)
+	}
+	if cookieHeader != "" {
+		httpReq.Header.Set("Cookie", cookieHeader)
 	}
 	if req != nil {
-		if v := req.Header.Get("Cookie"); v != "" {
-			httpReq.Header.Set("Cookie", v)
-		}
 		if v := req.Header.Get("Accept-Language"); v != "" {
 			httpReq.Header.Set("Accept-Language", v)
 		}
@@ -165,19 +236,23 @@ func fetchUpstream(upstreamURL string, req *http.Request, timeout time.Duration)
 
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return "", fmt.Errorf("fetch %s: %w", upstreamURL, err)
+		return "", nil, fmt.Errorf("fetch %s: %w", upstreamURL, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("upstream returned %s", resp.Status)
+		return "", nil, fmt.Errorf("upstream returned %s", resp.Status)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("read body: %w", err)
+		return "", nil, fmt.Errorf("read body: %w", err)
 	}
-	return string(body), nil
+	// After a redirect to another origin, the cookies are that origin's.
+	if resp.Request != nil && embedOrigin(resp.Request.URL.String()) != embedOrigin(upstreamURL) {
+		return string(body), nil, nil
+	}
+	return string(body), resp.Cookies(), nil
 }
 
 // extractLvtWrapper parses the upstream response and returns the outer

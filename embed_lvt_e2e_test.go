@@ -3,16 +3,20 @@
 package tinkerdown_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/livetemplate/tinkerdown/internal/config"
@@ -176,4 +180,119 @@ func navigateAndCapture(t *testing.T, baseURL, path string) (string, []string) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 	return htmlContent, consoleLogs
+}
+
+// TestEmbedLvt_FirstVisitSharesOneSession opens a page with two embeds of one
+// app in a browser that holds no cookie. Both embeds must run in one session:
+// the page gives the browser the session cookie, and each embed's WebSocket
+// sends it.
+func TestEmbedLvt_FirstVisitSharesOneSession(t *testing.T) {
+	var mu sync.Mutex
+	var fetches, sockets []string
+	sessions := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		sid := ""
+		if c, err := r.Cookie("sid"); err == nil {
+			sid = c.Value
+		}
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			sockets = append(sockets, sid)
+			http.Error(w, "no socket in this test", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get("User-Agent") != "tinkerdown/embed-lvt" {
+			http.NotFound(w, r)
+			return
+		}
+		fetches = append(fetches, sid)
+		if sid == "" {
+			sessions++
+			http.SetCookie(w, &http.Cookie{Name: "sid", Value: fmt.Sprintf("s%d", sessions), Path: "/", HttpOnly: true})
+		}
+		_, _ = w.Write([]byte(`<div data-lvt-id="x"><p>ok</p></div>`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	dir := t.TempDir()
+	block := "```embed-lvt path=\"/apps/counter/\" upstream=\"" + upstream.URL + "\"\n```\n\n"
+	page := "---\ntitle: \"Two embeds\"\n---\n\n# Two embeds\n\n" + block + block
+	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, tdURL := startTinkerdown(t, dir)
+
+	chromeCtx, cleanup := SetupDockerChrome(t, 60*time.Second)
+	t.Cleanup(cleanup)
+	ctx := chromeCtx.Context
+
+	var consoleLogs []string
+	chromedp.ListenTarget(ctx, func(ev interface{}) {
+		if ev, ok := ev.(*runtime.EventConsoleAPICalled); ok {
+			for _, arg := range ev.Args {
+				consoleLogs = append(consoleLogs, string(arg.Value))
+			}
+		}
+	})
+
+	var htmlContent string
+	var cookies []*network.Cookie
+	err := chromedp.Run(ctx,
+		chromedp.Navigate(ConvertURLForDockerChrome(tdURL)+"/"),
+		chromedp.Poll(`document.querySelectorAll('.tinkerdown-embed-lvt.unavailable, .tinkerdown-embed-lvt [data-lvt-id]').length >= 2`, nil),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			deadline := time.Now().Add(15 * time.Second)
+			for time.Now().Before(deadline) {
+				mu.Lock()
+				n := len(sockets)
+				mu.Unlock()
+				if n >= 2 {
+					return nil
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			return nil
+		}),
+		chromedp.OuterHTML("html", &htmlContent),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			var err error
+			cookies, err = network.GetCookies().Do(ctx)
+			return err
+		}),
+	)
+	mu.Lock()
+	defer mu.Unlock()
+	if err != nil || t.Failed() {
+		t.Logf("console: %v", consoleLogs)
+		t.Logf("upstream fetches %q, sockets %q", fetches, sockets)
+		t.Logf("HTML (first 3000 chars): %s", firstChars(htmlContent, 3000))
+	}
+	if err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if want := []string{"", "s1"}; !slices.Equal(fetches, want) {
+		t.Errorf("page render sent sid cookies %q to the app, want %q", fetches, want)
+	}
+	var got string
+	for _, c := range cookies {
+		if c.Name == "sid" {
+			got = c.Value
+			if !c.HTTPOnly {
+				t.Errorf("browser's sid cookie lost HttpOnly")
+			}
+		}
+	}
+	if got != "s1" {
+		t.Errorf("browser holds sid=%q after the first visit, want s1 (cookies: %d)", got, len(cookies))
+	}
+	if len(sockets) < 2 {
+		t.Fatalf("app saw %d WebSocket requests, want 2 (console: %v)", len(sockets), consoleLogs)
+	}
+	for i, sid := range sockets {
+		if sid != "s1" {
+			t.Errorf("WebSocket %d came with sid=%q, want s1", i+1, sid)
+		}
+	}
 }

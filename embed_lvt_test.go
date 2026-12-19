@@ -1,10 +1,13 @@
 package tinkerdown
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -61,7 +64,7 @@ func TestEmbedLvt_UpstreamFetchSkipsSelfProxy(t *testing.T) {
 	// Docs request points somewhere that has no /anything/ proxy
 	// configured — only `upstream` should determine the fetch target.
 	req := httptest.NewRequest("GET", "http://docs-host.invalid/", nil)
-	got := ProcessEmbedLvt(placeholder, req)
+	got := ProcessEmbedLvt(placeholder, req, nil)
 
 	if !strings.Contains(got, `<p>direct</p>`) {
 		t.Errorf("expected upstream content fetched directly; got:\n%s", got)
@@ -170,7 +173,7 @@ func TestProcessEmbedLvt_HappyPath(t *testing.T) {
 	page := `<h1>Page</h1>` + placeholder + `<p>after</p>`
 
 	req := httptest.NewRequest("GET", "/", nil)
-	got := ProcessEmbedLvt(page, req)
+	got := ProcessEmbedLvt(page, req, nil)
 
 	if !strings.Contains(got, `<p>upstream content</p>`) {
 		t.Errorf("expected upstream content inlined; got:\n%s", got)
@@ -195,7 +198,7 @@ func TestProcessEmbedLvt_UpstreamUnavailable(t *testing.T) {
 
 	placeholder := `<div class="tinkerdown-embed-lvt" data-tinkerdown-block data-block-id="b1" data-block-type="embed-lvt" data-embed-server="` + upstream.URL + `" data-embed-path="/"></div>`
 	req := httptest.NewRequest("GET", "/", nil)
-	got := ProcessEmbedLvt(placeholder, req)
+	got := ProcessEmbedLvt(placeholder, req, nil)
 
 	if !strings.Contains(got, "live demo unavailable") {
 		t.Errorf("expected unavailable badge; got:\n%s", got)
@@ -210,7 +213,7 @@ func TestProcessEmbedLvt_NoWrapperInResponse(t *testing.T) {
 
 	placeholder := `<div class="tinkerdown-embed-lvt" data-tinkerdown-block data-block-id="b1" data-block-type="embed-lvt" data-embed-server="` + upstream.URL + `" data-embed-path="/"></div>`
 	req := httptest.NewRequest("GET", "/", nil)
-	got := ProcessEmbedLvt(placeholder, req)
+	got := ProcessEmbedLvt(placeholder, req, nil)
 
 	if !strings.Contains(got, "live demo unavailable") {
 		t.Errorf("expected unavailable badge when upstream lacks data-lvt-id; got:\n%s", got)
@@ -228,7 +231,7 @@ func TestProcessEmbedLvt_ForwardsCookies(t *testing.T) {
 	placeholder := `<div class="tinkerdown-embed-lvt" data-tinkerdown-block data-block-id="b1" data-block-type="embed-lvt" data-embed-server="` + upstream.URL + `" data-embed-path="/"></div>`
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Cookie", "session=opaque")
-	_ = ProcessEmbedLvt(placeholder, req)
+	_ = ProcessEmbedLvt(placeholder, req, nil)
 
 	if receivedCookie != "session=opaque" {
 		t.Errorf("upstream got cookie %q, want %q", receivedCookie, "session=opaque")
@@ -250,7 +253,7 @@ func TestProcessEmbedLvt_SameOriginDefaults(t *testing.T) {
 	// resolution targets it.
 	req := httptest.NewRequest("GET", upstream.URL+"/docs", nil)
 	req.Host = strings.TrimPrefix(upstream.URL, "http://")
-	_ = ProcessEmbedLvt(placeholder, req)
+	_ = ProcessEmbedLvt(placeholder, req, nil)
 
 	if !strings.HasSuffix(receivedURL, "/sub") {
 		t.Errorf("expected upstream path /sub, got %q", receivedURL)
@@ -274,5 +277,130 @@ func TestEmbedLvt_RejectsNonEmptyBody(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "pointer-only") {
 		t.Errorf("expected 'pointer-only' in error: %v", err)
+	}
+}
+
+// sessionUpstream is an app that starts a session for a request with no
+// "sid" cookie, and records the cookie each request came with.
+func sessionUpstream(t *testing.T) (*httptest.Server, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var seen []string
+	next := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		sid := ""
+		if c, err := r.Cookie("sid"); err == nil {
+			sid = c.Value
+		}
+		seen = append(seen, sid)
+		if sid == "" {
+			next++
+			http.SetCookie(w, &http.Cookie{Name: "sid", Value: fmt.Sprintf("s%d", next), Path: "/", HttpOnly: true, Domain: "upstream.internal"})
+		}
+		_, _ = w.Write([]byte(`<div data-lvt-id="x"><p>ok</p></div>`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &seen
+}
+
+func embedPlaceholder(id, attrs string) string {
+	return `<div class="tinkerdown-embed-lvt" data-tinkerdown-block data-block-id="` + id + `" data-block-type="embed-lvt" ` + attrs + `></div>`
+}
+
+// A first-time reader has no session cookie. Two embeds of one app must
+// still share one session, and the reader must get its cookie with the
+// page, before any WebSocket opens.
+func TestProcessEmbedLvt_TwoEmbedsShareOneSession(t *testing.T) {
+	upstream, seen := sessionUpstream(t)
+	attrs := `data-embed-path="/apps/counter/" data-embed-upstream="` + upstream.URL + `"`
+	page := embedPlaceholder("b1", attrs) + embedPlaceholder("b2", attrs)
+
+	header := http.Header{}
+	ProcessEmbedLvt(page, httptest.NewRequest("GET", "/", nil), header)
+
+	if want := []string{"", "s1"}; !slices.Equal(*seen, want) {
+		t.Errorf("upstream saw sid cookies %q, want %q: the second embed must send the session the first one started", *seen, want)
+	}
+	set := header.Values("Set-Cookie")
+	if len(set) != 1 {
+		t.Fatalf("page sets %d cookies, want 1: %q", len(set), set)
+	}
+	if !strings.HasPrefix(set[0], "sid=s1;") || !strings.Contains(set[0], "HttpOnly") {
+		t.Errorf("page Set-Cookie = %q, want sid=s1 with its attributes", set[0])
+	}
+	if strings.Contains(set[0], "Domain") {
+		t.Errorf("page Set-Cookie = %q, want no Domain: the reader holds it for the docs origin", set[0])
+	}
+}
+
+func TestProcessEmbedLvt_ReaderSessionIsKept(t *testing.T) {
+	upstream, seen := sessionUpstream(t)
+	attrs := `data-embed-path="/" data-embed-upstream="` + upstream.URL + `"`
+	page := embedPlaceholder("b1", attrs) + embedPlaceholder("b2", attrs)
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Cookie", "theme=dark; sid=mine")
+	header := http.Header{}
+	ProcessEmbedLvt(page, req, header)
+
+	if want := []string{"mine", "mine"}; !slices.Equal(*seen, want) {
+		t.Errorf("upstream saw sid cookies %q, want %q", *seen, want)
+	}
+	if set := header.Values("Set-Cookie"); len(set) != 0 {
+		t.Errorf("page sets cookies %q, want none", set)
+	}
+}
+
+// The browser reaches a `server` app on its own origin, where a cookie
+// on the docs origin is never sent. So the page does not set it.
+func TestProcessEmbedLvt_OtherOriginCookieStaysOnTheServer(t *testing.T) {
+	upstream, seen := sessionUpstream(t)
+	attrs := `data-embed-path="/" data-embed-server="` + upstream.URL + `"`
+	page := embedPlaceholder("b1", attrs) + embedPlaceholder("b2", attrs)
+
+	header := http.Header{}
+	ProcessEmbedLvt(page, httptest.NewRequest("GET", "/", nil), header)
+
+	if want := []string{"", "s1"}; !slices.Equal(*seen, want) {
+		t.Errorf("upstream saw sid cookies %q, want %q", *seen, want)
+	}
+	if set := header.Values("Set-Cookie"); len(set) != 0 {
+		t.Errorf("page sets cookies %q, want none for an app on another origin", set)
+	}
+}
+
+func TestProcessEmbedLvt_SessionsStayPerUpstream(t *testing.T) {
+	a, seenA := sessionUpstream(t)
+	b, seenB := sessionUpstream(t)
+	page := embedPlaceholder("b1", `data-embed-path="/" data-embed-upstream="`+a.URL+`"`) +
+		embedPlaceholder("b2", `data-embed-path="/" data-embed-upstream="`+b.URL+`"`)
+
+	ProcessEmbedLvt(page, httptest.NewRequest("GET", "/", nil), nil)
+
+	if want := []string{""}; !slices.Equal(*seenA, want) || !slices.Equal(*seenB, want) {
+		t.Errorf("upstreams saw %q and %q, want %q each: one app's cookie must not go to another", *seenA, *seenB, want)
+	}
+}
+
+// An upstream that redirects to another origin must not get that origin's
+// cookie filed under its own name, or set on the reader.
+func TestProcessEmbedLvt_RedirectToAnotherOriginSetsNoCookie(t *testing.T) {
+	other, _ := sessionUpstream(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/", http.StatusFound)
+	}))
+	t.Cleanup(upstream.Close)
+	attrs := `data-embed-path="/" data-embed-upstream="` + upstream.URL + `"`
+
+	header := http.Header{}
+	got := ProcessEmbedLvt(embedPlaceholder("b1", attrs), httptest.NewRequest("GET", "/", nil), header)
+
+	if !strings.Contains(got, "<p>ok</p>") {
+		t.Fatalf("embed did not render after the redirect:\n%s", got)
+	}
+	if set := header.Values("Set-Cookie"); len(set) != 0 {
+		t.Errorf("page sets cookies %q from another origin, want none", set)
 	}
 }

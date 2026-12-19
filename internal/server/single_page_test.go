@@ -1,11 +1,13 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/livetemplate/tinkerdown/internal/config"
@@ -65,5 +67,53 @@ func TestRenderedTitleIsEscaped(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if body := rec.Body.String(); strings.Contains(body, "<script>alert(1)") || !strings.Contains(body, "&lt;/title&gt;") {
 		t.Fatalf("title not escaped:\n%.600s", body)
+	}
+}
+
+// A page from a URL must not choose an address for the server to fetch with
+// the reader's cookies. Its embed-lvt block stays an empty placeholder: no
+// fetch, no HTML from the address, no cookie. A local page's block is filled.
+func TestServeSinglePage_RemotePageEmbedIsNotFetched(t *testing.T) {
+	var fetches atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		http.SetCookie(w, &http.Cookie{Name: "sid", Value: "s1", Path: "/"})
+		_, _ = w.Write([]byte(`<div data-lvt-id="x"><p>from-upstream</p><script>alert(1)</script></div>`))
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	page := "# Page\n\n```embed-lvt path=\"/app/\" upstream=\"" + upstream.URL + "\"\n```\n"
+	if err := os.WriteFile(filepath.Join(dir, "page.md"), []byte(page), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, remote := range []bool{false, true} {
+		fetches.Store(0)
+		srv := NewWithConfig(dir, config.DefaultConfig())
+		srv.ServeSinglePage("page.md", remote)
+		if err := srv.Discover(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("Cookie", "secret=1")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		filled := strings.Contains(rec.Body.String(), "from-upstream")
+		if remote {
+			if fetches.Load() != 0 || filled {
+				t.Errorf("a page from a URL: %d fetches, embed filled = %v, want no fetch", fetches.Load(), filled)
+			}
+			if set := rec.Header().Values("Set-Cookie"); len(set) != 0 {
+				t.Errorf("a page from a URL set cookies %q, want none", set)
+			}
+			continue
+		}
+		if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "private") {
+			t.Errorf("a page that sets a visitor's cookie has Cache-Control %q, want private", cc)
+		}
+		if fetches.Load() != 1 || !filled {
+			t.Errorf("a local page: %d fetches, embed filled = %v, want it fetched once", fetches.Load(), filled)
+		}
 	}
 }
