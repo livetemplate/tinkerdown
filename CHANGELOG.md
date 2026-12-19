@@ -11,6 +11,16 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two embeds of one app share a session on the reader's first visit.** A
+  page fetched each `embed-lvt` block without the cookie that the app set for
+  the block before it. It also kept that cookie from the reader. So a
+  first-time reader got a separate session per block, and a click in one did
+  not reach the other until a later visit. The page now sends the cookie with
+  the later fetches and passes it to the reader's browser. `ProcessEmbedLvt`
+  takes the response header as a third argument.
+
 ## [v0.12.2] - 2026-12-03
 
 ### Fixed
