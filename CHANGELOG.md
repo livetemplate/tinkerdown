@@ -11,6 +11,13 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+### Changed
+
+- **Live pages use client v0.39.5.** A live update of a list changes only its
+  own rows and keeps the whitespace between them. Focus and typed text stay
+  where they are. `tinkerdown validate` no longer accepts
+  `data-lvt-targeted-applied`, because the client doesn't use it any more.
+
 ## [v0.12.3] - 2026-12-19
 
 ### Fixed

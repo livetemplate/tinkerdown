@@ -80,7 +80,6 @@ var knownDataAttributes = map[string]bool{
 	"data-lvt-loading":             true,
 	"data-lvt-loading-debounce-ms": true,
 	"data-lvt-scroll-sticky":       true,
-	"data-lvt-targeted-applied":    true,
 	"data-lvt-targeted-skip":       true,
 	"data-lvt-toast-content":       true,
 	"data-lvt-toast-item":          true,
