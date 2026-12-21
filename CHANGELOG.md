@@ -11,6 +11,8 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.4] - 2026-12-21
+
 ### Security
 
 - **Live pages use LiveTemplate v0.39.9.** A live update now escapes each value
