@@ -11,9 +11,29 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.4] - 2026-12-21
+
+### Security
+
+- **Live pages use LiveTemplate v0.39.9.** A live update now escapes each value
+  for its place in the page, as the first page does
+  ([GHSA-7jfx-5w3j-p5ff](https://github.com/livetemplate/livetemplate/security/advisories/GHSA-7jfx-5w3j-p5ff)).
+  Before, a value from a source in a link or an event attribute could carry
+  script into the page. Tinkerdown used LiveTemplate v0.25.13 until this
+  release.
+
+### Fixed
+
+- **An embedded app no longer sets the title of the page.** An `embed-lvt`
+  block whose app has a `<title>` built from data changed the title of the
+  docs page when it connected. The block now creates its client with
+  `updateDocumentTitle: false` (client 0.39.8).
+- **A field marked `data-lvt-redact` is not sent in any message**
+  (client 0.39.7).
+
 ### Changed
 
-- **Live pages use client v0.39.5.** A live update of a list changes only its
+- **Live pages use client v0.39.8.** A live update of a list changes only its
   own rows and keeps the whitespace between them. Focus and typed text stay
   where they are. `tinkerdown validate` no longer accepts
   `data-lvt-targeted-applied`, because the client doesn't use it any more.

@@ -87,6 +87,8 @@ export class EmbedLvtBlock extends BaseBlock {
       wsUrl,
       liveUrl,
       debug: this.debug,
+      // The embedded app does not own this page, so the page keeps its title.
+      updateDocumentTitle: false,
     });
 
     // BaseBlock.initialize is synchronous; the real connect handshake
