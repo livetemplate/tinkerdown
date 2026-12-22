@@ -11,6 +11,12 @@ Earlier releases (v0.1.x) are documented in the
 
 ## [Unreleased]
 
+## [v0.12.5] - 2026-12-21
+
+### Fixed
+
+- **A slot that shows the same rows in one of two lists shows the new list.** Live pages use [LiveTemplate v0.39.10](https://github.com/livetemplate/livetemplate/releases/tag/v0.39.10). Before it, when an `{{if}}` changed from one `{{range}}` to another and the rows kept their keys and values, the page kept the old list.
+
 ## [v0.12.4] - 2026-12-21
 
 ### Security
