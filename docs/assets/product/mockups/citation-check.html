@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Citation check</title><style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f3f5f9;color:#1f2933}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:.2rem 0 .6rem;padding-bottom:.4rem;border-bottom:3px solid #0172ad}
+.bar{background:#fff;border-radius:12px;padding:12px 14px;margin:0 0 12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.bar b{font-size:1.5rem}.muted{color:#62707e;font-size:.85rem}
+.card{background:#fff;border:1px solid #d9dee5;border-left:6px solid #c5ccd6;border-radius:8px;padding:12px;margin:0 0 10px}
+.card.ok{border-left-color:#1a7f5a}.card.bad{border-left-color:#b3261e}.card.flag{border-color:#b3261e}
+.id{font:600 .75rem ui-monospace,monospace;background:#eef1f5;border-radius:4px;padding:1px 6px}
+blockquote{margin:.5rem 0;padding:.5rem .7rem;background:#f6f8fb;border-left:3px solid #9aa5b1;font-size:.9rem}
+mark{background:#ffe7a8}
+.btns{display:flex;gap:8px;margin-top:10px}.btns button{flex:1;font:inherit;padding:.5rem;border-radius:6px;border:1px solid #0172ad;background:#fff;color:#0172ad}
+.btns button.on{background:#0172ad;color:#fff}.btns button.no.on{background:#b3261e;border-color:#b3261e}
+.verdict{font-size:.85rem;margin:.4rem 0 0}.verdict b{text-transform:uppercase}
+.ok .verdict b{color:#1a7f5a}.bad .verdict b{color:#b3261e}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.amt{font-weight:600;font-variant-numeric:tabular-nums}
+.foot{position:sticky;bottom:0;background:#fff;border-top:1px solid #d9dee5;padding:10px 14px;margin:0 -16px -16px}
+.foot button{width:100%;font:inherit;padding:.6rem;border-radius:6px;border:0;background:#c5ccd6;color:#fff}
+.why{color:#b3261e;font-weight:600;font-size:.85rem}
+</style><main>
+<h1>Check each claim against its source</h1>
+<div class="bar"><b>9</b> of 12 claims left <span class="muted">· market-report.md, written by the research agent</span></div>
+<div class="card ok"><span class="id">C-01</span><p>Median review time rose 441.5% after teams adopted coding agents.</p>
+<blockquote>Source: faros.ai, "AI acceleration whiplash"<br>"…<mark>median review duration up 441.5%</mark> across 22,000 developers…"</blockquote>
+<p class="verdict"><b>Supported</b> by ines at 10:02</p></div>
+<div class="card bad"><span class="id">C-02</span><p>Half of all AI flags are approved without reading.</p>
+<blockquote>Source: talk by a Duolingo engineer<br>"…they <mark>accepted 50% of the deliberately false signals</mark>…"</blockquote>
+<p class="verdict"><b>Misread</b> by ines at 10:04: "The source is about false signals put in on purpose, not all flags."</p></div>
+<div class="card"><span class="id">C-03</span><p>AI-written changes carry about 1.7 times more issues.</p>
+<blockquote>Source: CodeRabbit report, December 2025<br>"…found the AI changes carried <mark>roughly 1.7x more issues</mark>…"</blockquote>
+<div class="btns"><button>Supported</button><button>Not supported</button><button>Misread</button></div></div>
+<div class="card"><span class="id">C-04</span><p>The EU AI Act requires a person to approve every output.</p>
+<blockquote>Source: EU AI Act, Article 14<br>"<mark>No passage found.</mark> The agent cited Article 14(1)."</blockquote>
+<div class="btns"><button>Supported</button><button>Not supported</button><button>Misread</button></div></div>
+</main>

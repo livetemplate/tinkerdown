@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sampling review</title><style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f3f5f9;color:#1f2933}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:.2rem 0 .6rem;padding-bottom:.4rem;border-bottom:3px solid #0172ad}
+.bar{background:#fff;border-radius:12px;padding:12px 14px;margin:0 0 12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.bar b{font-size:1.5rem}.muted{color:#62707e;font-size:.85rem}
+.card{background:#fff;border:1px solid #d9dee5;border-left:6px solid #c5ccd6;border-radius:8px;padding:12px;margin:0 0 10px}
+.card.ok{border-left-color:#1a7f5a}.card.bad{border-left-color:#b3261e}.card.flag{border-color:#b3261e}
+.id{font:600 .75rem ui-monospace,monospace;background:#eef1f5;border-radius:4px;padding:1px 6px}
+blockquote{margin:.5rem 0;padding:.5rem .7rem;background:#f6f8fb;border-left:3px solid #9aa5b1;font-size:.9rem}
+mark{background:#ffe7a8}
+.btns{display:flex;gap:8px;margin-top:10px}.btns button{flex:1;font:inherit;padding:.5rem;border-radius:6px;border:1px solid #0172ad;background:#fff;color:#0172ad}
+.btns button.on{background:#0172ad;color:#fff}.btns button.no.on{background:#b3261e;border-color:#b3261e}
+.verdict{font-size:.85rem;margin:.4rem 0 0}.verdict b{text-transform:uppercase}
+.ok .verdict b{color:#1a7f5a}.bad .verdict b{color:#b3261e}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.amt{font-weight:600;font-variant-numeric:tabular-nums}
+.foot{position:sticky;bottom:0;background:#fff;border-top:1px solid #d9dee5;padding:10px 14px;margin:0 -16px -16px}
+.foot button{width:100%;font:inherit;padding:.6rem;border-radius:6px;border:0;background:#c5ccd6;color:#fff}
+.why{color:#b3261e;font-weight:600;font-size:.85rem}
+</style><main>
+<h1>Check a sample before you accept the batch</h1>
+<div class="bar"><b>14</b> of 20 left <span class="muted">· 500 expenses, sorted into categories by the finance agent</span><br><span class="muted">The sample: the 10 the agent was least sure of, and 10 picked at random.</span><br><span class="why">1 wrong so far (17%). The policy allows 5%.</span></div>
+<div class="card ok"><div class="row"><span><span class="id">E-0412</span> Uber, airport to office</span><span class="amt">$38.20</span></div>
+<p class="muted">Agent says: Travel · least sure (52%)</p><p class="verdict"><b>Right</b> by ines at 10:11</p></div>
+<div class="card bad"><div class="row"><span><span class="id">E-0077</span> Notion, annual plan</span><span class="amt">$960.00</span></div>
+<p class="muted">Agent says: Office supplies · least sure (55%)</p><p class="verdict"><b>Wrong</b> by ines at 10:12: "Software, and over $500 needs a purchase order."</p></div>
+<div class="card"><div class="row"><span><span class="id">E-0231</span> Blue Bottle, team coffee</span><span class="amt">$46.75</span></div>
+<p class="muted">Agent says: Meals · picked at random</p>
+<div class="btns"><button>Right</button><button class="no">Wrong</button></div></div>
+<div class="card"><div class="row"><span><span class="id">E-0398</span> AWS, November</span><span class="amt">$4,112.09</span></div>
+<p class="muted">Agent says: Hosting · picked at random</p>
+<div class="btns"><button>Right</button><button class="no">Wrong</button></div></div>
+<div class="foot"><button disabled>Accept all 500 (check the 14 left first)</button></div>
+</main>
