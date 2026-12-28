@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI security review</title><style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f3f5f9;color:#1f2933}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:.2rem 0 .6rem;padding-bottom:.4rem;border-bottom:3px solid #0172ad}
+.bar{background:#fff;border-radius:12px;padding:12px 14px;margin:0 0 12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.bar b{font-size:1.5rem}.muted{color:#62707e;font-size:.85rem}
+.card{background:#fff;border:1px solid #d9dee5;border-left:6px solid #c5ccd6;border-radius:8px;padding:12px;margin:0 0 10px}
+.card.ok{border-left-color:#1a7f5a}.card.bad{border-left-color:#b3261e}.card.flag{border-color:#b3261e}
+.id{font:600 .75rem ui-monospace,monospace;background:#eef1f5;border-radius:4px;padding:1px 6px}
+blockquote{margin:.5rem 0;padding:.5rem .7rem;background:#f6f8fb;border-left:3px solid #9aa5b1;font-size:.9rem}
+mark{background:#ffe7a8}
+.btns{display:flex;gap:8px;margin-top:10px}.btns button{flex:1;font:inherit;padding:.5rem;border-radius:6px;border:1px solid #0172ad;background:#fff;color:#0172ad}
+.btns button.on{background:#0172ad;color:#fff}.btns button.no.on{background:#b3261e;border-color:#b3261e}
+.verdict{font-size:.85rem;margin:.4rem 0 0}.verdict b{text-transform:uppercase}
+.ok .verdict b{color:#1a7f5a}.bad .verdict b{color:#b3261e}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.amt{font-weight:600;font-variant-numeric:tabular-nums}
+.foot{position:sticky;bottom:0;background:#fff;border-top:1px solid #d9dee5;padding:10px 14px;margin:0 -16px -16px}
+.foot button{width:100%;font:inherit;padding:.6rem;border-radius:6px;border:0;background:#c5ccd6;color:#fff}
+.why{color:#b3261e;font-weight:600;font-size:.85rem}
+
+.tag{font:600 .7rem system-ui;background:#e3eefc;color:#0b4f8a;border-radius:10px;padding:1px 8px}
+.tag.warn{background:#fde8e6;color:#b3261e}
+pre{margin:.5rem 0;padding:.5rem .7rem;background:#f6f8fb;border-left:3px solid #9aa5b1;font:.78rem/1.35 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word}
+label{display:block;font-size:.8rem;color:#62707e;margin-top:.5rem}
+.in{display:block;width:100%;font:.85rem ui-monospace,monospace;padding:.45rem .5rem;border:1px solid #9aa5b1;border-radius:6px;background:#fff;margin-top:2px}
+.in.ch{border-color:#b26a00;background:#fff8e6}
+.note{font:inherit;font-size:.85rem;color:#8a95a1}
+.btns button.stop{border-color:#62707e;color:#62707e;flex:0 0 auto;padding:.5rem .7rem}
+.five button{padding:.5rem 0}
+p{margin:.35rem 0}
+</style><main>
+<h1>Confirm what the AI security review found</h1>
+<div class="bar"><b>4</b> of 6 left <span class="muted">· pull request 412, add CSV export · reviewed by an AI agent</span><br><span class="muted">Team rule: a high finding blocks the merge until a person confirms or rejects it.</span></div>
+<div class="card bad"><p><span class="tag warn">high</span> <span class="id">sql_injection</span></p>
+<p>export/query.go, line 57</p><p class="verdict"><b>Real</b> by tomas at 15:12: "Fix before merge."</p></div>
+<div class="card ok"><p><span class="tag">medium</span> <span class="id">path_traversal</span></p>
+<p>export/file.go, line 23</p><p class="verdict"><b>Not a problem</b> by tomas at 15:14 <span class="tag">input is checked earlier</span>: "The name comes from an allow-list in handler.go."</p></div>
+<div class="card flag"><p><span class="tag warn">high</span> <span class="id">missing_authorization</span></p>
+<p>export/handler.go, line 31</p>
+<p>The agent says: "Any signed-in user can export another team's rows by changing team_id."</p>
+<pre>rows, err := store.Export(ctx, r.URL.Query().Get("team_id"))</pre>
+<p class="muted">It suggests: check that the user belongs to the team before the export.</p>
+<p><span class="tag">input is checked earlier</span> <span class="tag">not reachable</span> <span class="tag">test code</span> <span class="tag">we accept the risk</span></p>
+<span class="in note">Add a note</span>
+<div class="btns"><button class="no">Real</button><button>Not a problem</button></div></div>
+<div class="card"><p><span class="tag">low</span> <span class="id">weak_random</span></p>
+<p>export/name.go, line 12</p>
+<div class="btns"><button class="no">Real</button><button>Not a problem</button></div></div>
+</main>

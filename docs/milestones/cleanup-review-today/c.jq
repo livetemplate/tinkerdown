@@ -1,0 +1,1 @@
+[$d[].id] as $done | [$p[] | select(.id as $i | $done | index($i) | not)] as $left | {total: ($p | length), left: ($left | length), second_left: ([$left[] | select(.account == "production")] | length)}
